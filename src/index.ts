@@ -20,10 +20,29 @@ import { AppError } from './services/bookingService';
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 
+const allowedOrigins = new Set([
+  'http://localhost:5173',
+  'https://marriagehall-fe-awsj.vercel.app',
+  ...(process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+]);
+
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      if (
+        !origin ||
+        allowedOrigins.has(origin) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true,
   })
 );
