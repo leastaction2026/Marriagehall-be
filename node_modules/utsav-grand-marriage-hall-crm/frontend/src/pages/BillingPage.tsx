@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ReceiptIndianRupee, Search, Plus, Receipt, FileText } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatDateDisplay, formatINR } from '../lib/format';
@@ -50,6 +51,7 @@ interface BookingOption {
 export function BillingPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -61,8 +63,12 @@ export function BillingPage() {
   const [selectedBookingId, setSelectedBookingId] = useState('');
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('UPI');
-  const [paymentCategory, setPaymentCategory] = useState<'ADVANCE' | 'PENDING'>('PENDING');
+  const [paymentCategory, setPaymentCategory] = useState<'ADVANCE' | 'FINAL'>('ADVANCE');
   const [includeGst18, setIncludeGst18] = useState(false);
+  const [acRooms, setAcRooms] = useState('');
+  const [nonAcRooms, setNonAcRooms] = useState('');
+  const [ebUnits, setEbUnits] = useState('');
+  const [ebAmount, setEbAmount] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -85,7 +91,7 @@ export function BillingPage() {
     loadPayments();
   }, [search, method]);
 
-  const openCollectModal = async () => {
+  const openCollectModal = async (preselectBookingId?: string) => {
     const res = await apiFetch<{ bookings: BookingOption[] }>(
       '/api/bookings?pageSize=50'
     );
@@ -93,14 +99,32 @@ export function BillingPage() {
       (b) => b.balanceAmount > 0 && b.status !== 'CANCELLED'
     );
     setBookingsList(eligible);
-    if (eligible.length > 0) {
-      setSelectedBookingId(eligible[0].id);
-      setAmount(
-        eligible[0].balanceAmount > 0 ? String(eligible[0].balanceAmount) : ''
+    const target =
+      (preselectBookingId && eligible.find((b) => b.id === preselectBookingId)) ||
+      eligible[0];
+    if (target) {
+      setSelectedBookingId(target.id);
+      setAmount(target.balanceAmount > 0 ? String(target.balanceAmount) : '');
+      setPaymentCategory(
+        target.balanceAmount < target.grandTotal ? 'FINAL' : 'ADVANCE'
       );
     }
     setPayOpen(true);
   };
+
+  useEffect(() => {
+    const receiptParam = searchParams.get('receiptId');
+    const bookingParam = searchParams.get('bookingId');
+    const collectParam = searchParams.get('collect');
+
+    if (receiptParam) {
+      setReceiptId(receiptParam);
+      setSearchParams({}, { replace: true });
+    } else if (collectParam === '1' && bookingParam) {
+      openCollectModal(bookingParam);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams]);
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,7 +140,23 @@ export function BillingPage() {
             paymentMethod,
             transactionType: 'PAYMENT',
             isAdvance: paymentCategory === 'ADVANCE',
-            includeGst18,
+            includeGst18: paymentCategory === 'ADVANCE' ? includeGst18 : false,
+            acRooms:
+              paymentCategory === 'ADVANCE' && Number(acRooms) > 0
+                ? Number(acRooms)
+                : undefined,
+            nonAcRooms:
+              paymentCategory === 'ADVANCE' && Number(nonAcRooms) > 0
+                ? Number(nonAcRooms)
+                : undefined,
+            ebUnits:
+              paymentCategory === 'FINAL' && Number(ebUnits) > 0
+                ? Number(ebUnits)
+                : undefined,
+            ebAmount:
+              paymentCategory === 'FINAL' && Number(ebAmount) > 0
+                ? Number(ebAmount)
+                : undefined,
             referenceNumber: referenceNumber || undefined,
             notes: notes || undefined,
           }),
@@ -128,6 +168,10 @@ export function BillingPage() {
       });
       setPayOpen(false);
       setIncludeGst18(false);
+      setAcRooms('');
+      setNonAcRooms('');
+      setEbUnits('');
+      setEbAmount('');
       setReferenceNumber('');
       setNotes('');
       await loadPayments();
@@ -155,7 +199,7 @@ export function BillingPage() {
           </p>
         </div>
         {hasPermission('payments:record') && (
-          <Button variant="gold" onClick={openCollectModal}>
+          <Button variant="gold" onClick={() => openCollectModal()}>
             <Plus className="h-4 w-4" />
             Record Payment / Settlement
           </Button>
@@ -299,8 +343,13 @@ export function BillingPage() {
               const id = e.target.value;
               setSelectedBookingId(id);
               const found = bookingsList.find((b) => b.id === id);
-              if (found && found.balanceAmount > 0) {
-                setAmount(String(found.balanceAmount));
+              if (found) {
+                if (found.balanceAmount > 0) {
+                  setAmount(String(found.balanceAmount));
+                }
+                setPaymentCategory(
+                  found.balanceAmount < found.grandTotal ? 'FINAL' : 'ADVANCE'
+                );
               }
             }}
           >
@@ -311,17 +360,46 @@ export function BillingPage() {
             ))}
           </Select>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Select
-              label="Transaction Type"
-              value={paymentCategory}
-              onChange={(e) =>
-                setPaymentCategory(e.target.value as 'ADVANCE' | 'PENDING')
-              }
-            >
-              <option value="ADVANCE">Advance</option>
-              <option value="PENDING">Pending</option>
-            </Select>
+          <div>
+            <label className="block text-xs font-semibold text-navy-900 mb-1.5">
+              Payment Type (Only 2 Bills)
+            </label>
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-ivory-100 border border-ivory-300">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentCategory('ADVANCE');
+                  setEbUnits('');
+                  setEbAmount('');
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition ${
+                  paymentCategory === 'ADVANCE'
+                    ? 'bg-navy-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                1. Advance (GST + Rooms)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentCategory('FINAL');
+                  setIncludeGst18(false);
+                  setAcRooms('');
+                  setNonAcRooms('');
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition ${
+                  paymentCategory === 'FINAL'
+                    ? 'bg-navy-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                2. Final Payment (EB Bill)
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Amount (₹) *"
               type="number"
@@ -343,26 +421,92 @@ export function BillingPage() {
             </Select>
           </div>
 
-          <div className="p-3 rounded-xl bg-ivory-100 border border-ivory-300 flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-sm font-semibold text-navy-900 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={includeGst18}
-                onChange={(e) => setIncludeGst18(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-gold-600 focus:ring-gold-500"
-              />
-              Add 18% GST
-            </label>
-            {includeGst18 && Number(amount) > 0 && (
-              <div className="text-xs text-slate-700">
-                Base: <strong>{formatINR(Number(amount))}</strong> + 18% GST:{' '}
-                <strong>{formatINR(Math.round(Number(amount) * 18) / 100)}</strong> = Total:{' '}
-                <strong className="text-navy-900">
-                  {formatINR(Math.round(Number(amount) * 118) / 100)}
-                </strong>
+          {paymentCategory === 'ADVANCE' ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-ivory-100 border border-ivory-300 flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-sm font-semibold text-navy-900 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeGst18}
+                    onChange={(e) => setIncludeGst18(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-gold-600 focus:ring-gold-500"
+                  />
+                  Add 18% GST
+                </label>
+                {includeGst18 && Number(amount) > 0 && (
+                  <div className="text-xs text-slate-700">
+                    Base: <strong>{formatINR(Number(amount))}</strong> + 18% GST:{' '}
+                    <strong>{formatINR(Math.round(Number(amount) * 18) / 100)}</strong> = Total:{' '}
+                    <strong className="text-navy-900">
+                      {formatINR(Math.round(Number(amount) * 118) / 100)}
+                    </strong>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+              <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-navy-900 block">
+                  Rooms Allotted to Client
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="AC Rooms Allotted"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="e.g. 2"
+                    value={acRooms}
+                    onChange={(e) => setAcRooms(e.target.value)}
+                  />
+                  <Input
+                    label="Non-AC Rooms Allotted"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="e.g. 4"
+                    value={nonAcRooms}
+                    onChange={(e) => setNonAcRooms(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-navy-900">
+                  EB (Electricity Bill) Charges
+                </span>
+                {(Number(amount) > 0 || Number(ebAmount) > 0) && (
+                  <span className="text-xs text-slate-700">
+                    Booking: <strong>{formatINR(Number(amount || 0))}</strong> + EB:{' '}
+                    <strong>{formatINR(Number(ebAmount || 0))}</strong> = Total:{' '}
+                    <strong className="text-navy-900">
+                      {formatINR(Number(amount || 0) + Number(ebAmount || 0))}
+                    </strong>
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="EB Units Used"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="e.g. 150"
+                  value={ebUnits}
+                  onChange={(e) => setEbUnits(e.target.value)}
+                />
+                <Input
+                  label="EB Payment (₹)"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="e.g. 1500"
+                  value={ebAmount}
+                  onChange={(e) => setEbAmount(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
 
           <Input
             label="Reference / UTR / Cheque No."

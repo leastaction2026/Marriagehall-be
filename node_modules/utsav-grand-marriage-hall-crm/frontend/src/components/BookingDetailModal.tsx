@@ -115,9 +115,14 @@ export function BookingDetailModal({
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('UPI');
   const [payType, setPayType] = useState<'PAYMENT' | 'REFUND'>('PAYMENT');
+  const [payCategory, setPayCategory] = useState<'ADVANCE' | 'FINAL'>('ADVANCE');
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
   const [payIncludeGst18, setPayIncludeGst18] = useState(false);
+  const [payAcRooms, setPayAcRooms] = useState('');
+  const [payNonAcRooms, setPayNonAcRooms] = useState('');
+  const [payEbUnits, setPayEbUnits] = useState('');
+  const [payEbAmount, setPayEbAmount] = useState('');
   const [paySubmitting, setPaySubmitting] = useState(false);
 
   const loadBooking = async () => {
@@ -193,7 +198,35 @@ export function BookingDetailModal({
             amount: Number(payAmount),
             paymentMethod: payMethod,
             transactionType: payType,
-            includeGst18: payType === 'PAYMENT' ? payIncludeGst18 : false,
+            isAdvance: payType === 'PAYMENT' ? payCategory === 'ADVANCE' : false,
+            includeGst18:
+              payType === 'PAYMENT' && payCategory === 'ADVANCE'
+                ? payIncludeGst18
+                : false,
+            acRooms:
+              payType === 'PAYMENT' &&
+              payCategory === 'ADVANCE' &&
+              Number(payAcRooms) > 0
+                ? Number(payAcRooms)
+                : undefined,
+            nonAcRooms:
+              payType === 'PAYMENT' &&
+              payCategory === 'ADVANCE' &&
+              Number(payNonAcRooms) > 0
+                ? Number(payNonAcRooms)
+                : undefined,
+            ebUnits:
+              payType === 'PAYMENT' &&
+              payCategory === 'FINAL' &&
+              Number(payEbUnits) > 0
+                ? Number(payEbUnits)
+                : undefined,
+            ebAmount:
+              payType === 'PAYMENT' &&
+              payCategory === 'FINAL' &&
+              Number(payEbAmount) > 0
+                ? Number(payEbAmount)
+                : undefined,
             referenceNumber: payRef || undefined,
             notes: payNotes || undefined,
           }),
@@ -206,6 +239,10 @@ export function BookingDetailModal({
       });
       setShowPayForm(false);
       setPayIncludeGst18(false);
+      setPayAcRooms('');
+      setPayNonAcRooms('');
+      setPayEbUnits('');
+      setPayEbAmount('');
       setPayRef('');
       setPayNotes('');
       await loadBooking();
@@ -445,6 +482,11 @@ export function BookingDetailModal({
                       setPayType(
                         booking.status === 'CANCELLED' ? 'REFUND' : 'PAYMENT'
                       );
+                      if (booking.totalPaid > 0) {
+                        setPayCategory('FINAL');
+                      } else {
+                        setPayCategory('ADVANCE');
+                      }
                       setShowPayForm((s) => !s);
                     }}
                   >
@@ -461,6 +503,46 @@ export function BookingDetailModal({
                   onSubmit={handleRecordPayment}
                   className="p-4 rounded-xl bg-ivory-100 border border-ivory-300 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
                 >
+                  {payType === 'PAYMENT' && (
+                    <div className="sm:col-span-4">
+                      <label className="block text-xs font-semibold text-navy-900 mb-1.5">
+                        Payment Type (Only 2 Bills)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white border border-ivory-300">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayCategory('ADVANCE');
+                            setPayEbUnits('');
+                            setPayEbAmount('');
+                          }}
+                          className={`py-2 px-3 rounded-lg text-xs font-bold transition ${
+                            payCategory === 'ADVANCE'
+                              ? 'bg-navy-900 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-navy-900'
+                          }`}
+                        >
+                          1. Advance (GST + Rooms)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayCategory('FINAL');
+                            setPayIncludeGst18(false);
+                            setPayAcRooms('');
+                            setPayNonAcRooms('');
+                          }}
+                          className={`py-2 px-3 rounded-lg text-xs font-bold transition ${
+                            payCategory === 'FINAL'
+                              ? 'bg-navy-900 text-white shadow-sm'
+                              : 'text-slate-600 hover:text-navy-900'
+                          }`}
+                        >
+                          2. Final Payment (EB Bill)
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <Input
                     label="Amount (₹)"
                     type="number"
@@ -486,31 +568,98 @@ export function BookingDetailModal({
                     value={payRef}
                     onChange={(e) => setPayRef(e.target.value)}
                   />
-                  <Button type="submit" disabled={paySubmitting}>
-                    {paySubmitting ? 'Saving...' : 'Save & Issue Receipt'}
-                  </Button>
-                  {payType === 'PAYMENT' && (
-                    <div className="sm:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-ivory-200">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={payIncludeGst18}
-                          onChange={(e) => setPayIncludeGst18(e.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-gold-600 focus:ring-gold-500"
-                        />
-                        Add 18% GST
-                      </label>
-                      {payIncludeGst18 && Number(payAmount) > 0 && (
-                        <span className="text-xs text-slate-700">
-                          Base: <strong>{formatINR(Number(payAmount))}</strong> + 18% GST:{' '}
-                          <strong>{formatINR(Math.round(Number(payAmount) * 18) / 100)}</strong> ={' '}
-                          <strong className="text-navy-900">
-                            {formatINR(Math.round(Number(payAmount) * 118) / 100)}
-                          </strong>
+                  {payType === 'PAYMENT' && payCategory === 'ADVANCE' && (
+                    <div className="sm:col-span-4 space-y-2.5 pt-2 border-t border-ivory-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={payIncludeGst18}
+                            onChange={(e) => setPayIncludeGst18(e.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-gold-600 focus:ring-gold-500"
+                          />
+                          Add 18% GST
+                        </label>
+                        {payIncludeGst18 && Number(payAmount) > 0 && (
+                          <span className="text-xs text-slate-700">
+                            Base: <strong>{formatINR(Number(payAmount))}</strong> + 18% GST:{' '}
+                            <strong>{formatINR(Math.round(Number(payAmount) * 18) / 100)}</strong> ={' '}
+                            <strong className="text-navy-900">
+                              {formatINR(Math.round(Number(payAmount) * 118) / 100)}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-navy-900 block">
+                          Rooms Allotted to Client
                         </span>
-                      )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Input
+                            label="AC Rooms Allotted"
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="e.g. 2"
+                            value={payAcRooms}
+                            onChange={(e) => setPayAcRooms(e.target.value)}
+                          />
+                          <Input
+                            label="Non-AC Rooms Allotted"
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="e.g. 4"
+                            value={payNonAcRooms}
+                            onChange={(e) => setPayNonAcRooms(e.target.value)}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
+                  {payType === 'PAYMENT' && payCategory === 'FINAL' && (
+                    <div className="sm:col-span-4 p-3 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-navy-900">
+                          EB (Electricity Bill) Charges
+                        </span>
+                        {(Number(payAmount) > 0 || Number(payEbAmount) > 0) && (
+                          <span className="text-xs text-slate-700">
+                            Booking: <strong>{formatINR(Number(payAmount || 0))}</strong> + EB:{' '}
+                            <strong>{formatINR(Number(payEbAmount || 0))}</strong> = Total:{' '}
+                            <strong className="text-navy-900">
+                              {formatINR(Number(payAmount || 0) + Number(payEbAmount || 0))}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input
+                          label="EB Units Used"
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="e.g. 150"
+                          value={payEbUnits}
+                          onChange={(e) => setPayEbUnits(e.target.value)}
+                        />
+                        <Input
+                          label="EB Payment (₹)"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="e.g. 1500"
+                          value={payEbAmount}
+                          onChange={(e) => setPayEbAmount(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <div className="sm:col-span-4 flex justify-end">
+                    <Button type="submit" disabled={paySubmitting}>
+                      {paySubmitting ? 'Saving...' : 'Save & Issue Receipt'}
+                    </Button>
+                  </div>
                 </form>
               )}
 

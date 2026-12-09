@@ -84,9 +84,15 @@ function buildReceiptPdfBuffer(data, format = 'a4') {
             kv('Method:', payment.paymentMethod.replace('_', ' '));
             if (payment.referenceNumber)
                 kv('Ref No:', payment.referenceNumber);
+            if ((receipt.acRooms ?? 0) > 0 || (receipt.nonAcRooms ?? 0) > 0) {
+                kv('Rooms:', `${receipt.acRooms ?? 0} AC, ${receipt.nonAcRooms ?? 0} Non-AC`);
+            }
             doc.moveDown(0.4);
             doc.moveTo(12, doc.y).lineTo(214, doc.y).dash(2, { space: 2 }).stroke();
             doc.undash().moveDown(0.4);
+            if ((0, money_1.toNumber)(receipt.ebAmount ?? 0) > 0) {
+                kv(`EB (${receipt.ebUnits ?? 0} u):`, (0, money_1.formatINR)(receipt.ebAmount ?? 0));
+            }
             kv('Grand Total:', (0, money_1.formatINR)(booking.grandTotal));
             kv(payment.transactionType === 'REFUND' ? 'Refunded:' : 'Amount Paid:', (0, money_1.formatINR)(receipt.amountPaid));
             kv('Total Paid:', (0, money_1.formatINR)(booking.totalPaid));
@@ -209,6 +215,18 @@ function buildReceiptPdfBuffer(data, format = 'a4') {
         ];
         if ((0, money_1.toNumber)(booking.discount) > 0) {
             rows.push(['Discount Applied', `- ${(0, money_1.formatINR)(booking.discount)}`]);
+        }
+        if ((0, money_1.toNumber)(receipt.ebAmount ?? 0) > 0) {
+            rows.push([
+                `EB Charges (${receipt.ebUnits ?? 0} units)`,
+                (0, money_1.formatINR)(receipt.ebAmount ?? 0),
+            ]);
+        }
+        if ((receipt.acRooms ?? 0) > 0 || (receipt.nonAcRooms ?? 0) > 0) {
+            rows.push([
+                'Rooms Allotted',
+                `${receipt.acRooms ?? 0} AC · ${receipt.nonAcRooms ?? 0} Non-AC`,
+            ]);
         }
         rows.push(['Taxes & GST', (0, money_1.formatINR)(booking.taxAmount)]);
         rows.push(['Booking Grand Total', (0, money_1.formatINR)(booking.grandTotal), true]);

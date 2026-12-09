@@ -13,6 +13,10 @@ interface ReceiptPdfInput {
     customerMobileSnap: string;
     hallNameSnap: string;
     eventDateSnap: Date;
+    acRooms?: number;
+    nonAcRooms?: number;
+    ebUnits?: number;
+    ebAmount?: DecimalInput;
     notes?: string | null;
   };
   payment: {
@@ -145,11 +149,23 @@ export function buildReceiptPdfBuffer(
       kv('Timing (24h):', timingStr);
       kv('Method:', payment.paymentMethod.replace('_', ' '));
       if (payment.referenceNumber) kv('Ref No:', payment.referenceNumber);
+      if ((receipt.acRooms ?? 0) > 0 || (receipt.nonAcRooms ?? 0) > 0) {
+        kv(
+          'Rooms:',
+          `${receipt.acRooms ?? 0} AC, ${receipt.nonAcRooms ?? 0} Non-AC`
+        );
+      }
 
       doc.moveDown(0.4);
       doc.moveTo(12, doc.y).lineTo(214, doc.y).dash(2, { space: 2 }).stroke();
       doc.undash().moveDown(0.4);
 
+      if (toNumber(receipt.ebAmount ?? 0) > 0) {
+        kv(
+          `EB (${receipt.ebUnits ?? 0} u):`,
+          formatINR(receipt.ebAmount ?? 0)
+        );
+      }
       kv('Grand Total:', formatINR(booking.grandTotal));
       kv(
         payment.transactionType === 'REFUND' ? 'Refunded:' : 'Amount Paid:',
@@ -305,6 +321,18 @@ export function buildReceiptPdfBuffer(
     ];
     if (toNumber(booking.discount) > 0) {
       rows.push(['Discount Applied', `- ${formatINR(booking.discount)}`]);
+    }
+    if (toNumber(receipt.ebAmount ?? 0) > 0) {
+      rows.push([
+        `EB Charges (${receipt.ebUnits ?? 0} units)`,
+        formatINR(receipt.ebAmount ?? 0),
+      ]);
+    }
+    if ((receipt.acRooms ?? 0) > 0 || (receipt.nonAcRooms ?? 0) > 0) {
+      rows.push([
+        'Rooms Allotted',
+        `${receipt.acRooms ?? 0} AC · ${receipt.nonAcRooms ?? 0} Non-AC`,
+      ]);
     }
     rows.push(['Taxes & GST', formatINR(booking.taxAmount)]);
     rows.push(['Booking Grand Total', formatINR(booking.grandTotal), true]);

@@ -116,6 +116,10 @@ router.post(
         referenceNumber: z.string().optional(),
         isAdvance: z.boolean().optional(),
         includeGst18: z.boolean().optional(),
+        acRooms: z.coerce.number().int().min(0).optional(),
+        nonAcRooms: z.coerce.number().int().min(0).optional(),
+        ebUnits: z.coerce.number().min(0).optional(),
+        ebAmount: z.coerce.number().min(0).optional(),
         notes: z.string().optional(),
       });
 

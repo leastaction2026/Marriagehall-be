@@ -16,6 +16,10 @@ interface ReceiptDetail {
     customerMobileSnap: string;
     hallNameSnap: string;
     eventDateSnap: string;
+    acRooms?: number;
+    nonAcRooms?: number;
+    ebUnits?: number;
+    ebAmount?: number;
     notes?: string;
     payment: {
       transactionCode: string;
@@ -232,8 +236,24 @@ export function ReceiptViewerModal({
                   <span>Mode:</span>
                   <span>{data.receipt.payment.paymentMethod.replace('_', ' ')}</span>
                 </div>
+                {Boolean((data.receipt.acRooms ?? 0) > 0 || (data.receipt.nonAcRooms ?? 0) > 0) && (
+                  <div className="flex justify-between">
+                    <span>Rooms:</span>
+                    <span>
+                      {data.receipt.acRooms ?? 0} AC, {data.receipt.nonAcRooms ?? 0} Non-AC
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="space-y-1">
+                {Boolean(data.receipt.ebAmount && data.receipt.ebAmount > 0) && (
+                  <div className="flex justify-between">
+                    <span>
+                      EB ({data.receipt.ebUnits ?? 0} units):
+                    </span>
+                    <span>{formatINR(data.receipt.ebAmount!)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span>Grand Total:</span>
                   <span>{formatINR(data.receipt.booking.grandTotal)}</span>
@@ -338,6 +358,12 @@ export function ReceiptViewerModal({
                       Mode: {data.receipt.payment.paymentMethod.replace('_', ' ')} · Txn{' '}
                       {data.receipt.payment.transactionCode}
                     </p>
+                    {Boolean((data.receipt.acRooms ?? 0) > 0 || (data.receipt.nonAcRooms ?? 0) > 0) && (
+                      <p className="text-xs text-navy-900 font-semibold mt-1">
+                        Rooms Allotted: {data.receipt.acRooms ?? 0} AC ·{' '}
+                        {data.receipt.nonAcRooms ?? 0} Non-AC
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -375,6 +401,14 @@ export function ReceiptViewerModal({
                       <span>GST / Tax</span>
                       <span>{formatINR(data.receipt.booking.taxAmount)}</span>
                     </div>
+                    {Boolean(data.receipt.ebAmount && data.receipt.ebAmount > 0) && (
+                      <div className="px-4 py-2 flex justify-between bg-amber-50/60">
+                        <span>
+                          EB Charges ({data.receipt.ebUnits ?? 0} units)
+                        </span>
+                        <span>{formatINR(data.receipt.ebAmount!)}</span>
+                      </div>
+                    )}
                     <div className="px-4 py-2.5 flex justify-between font-bold bg-ivory-100 text-navy-900">
                       <span>Grand Total</span>
                       <span>{formatINR(data.receipt.booking.grandTotal)}</span>

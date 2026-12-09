@@ -363,7 +363,13 @@ export function NewBookingPage() {
         variant: 'success',
       });
 
-      if (res.initialReceipt) {
+      if (bookingStatus === 'CONFIRMED') {
+        if (res.initialReceipt) {
+          navigate(`/billing?receiptId=${res.initialReceipt.id}`);
+        } else {
+          navigate(`/billing?bookingId=${res.booking.id}&collect=1`);
+        }
+      } else if (res.initialReceipt) {
         setReceiptId(res.initialReceipt.id);
       } else {
         navigate('/bookings');
@@ -623,6 +629,8 @@ export function NewBookingPage() {
                 <option value="Engagement">Engagement</option>
                 <option value="Sangeet / Mehendi">Sangeet / Mehendi</option>
                 <option value="Birthday">Birthday</option>
+                <option value="Ear Piercing">Ear Piercing</option>
+                <option value="Puberty Function">Puberty Function</option>
                 <option value="Corporate Event">Corporate Event</option>
                 <option value="Other Celebration">Other Celebration</option>
               </Select>

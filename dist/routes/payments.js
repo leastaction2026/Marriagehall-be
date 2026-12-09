@@ -96,6 +96,10 @@ router.post('/', (0, auth_1.requirePermission)(permissions_1.PERMISSIONS.PAYMENT
             referenceNumber: zod_1.z.string().optional(),
             isAdvance: zod_1.z.boolean().optional(),
             includeGst18: zod_1.z.boolean().optional(),
+            acRooms: zod_1.z.coerce.number().int().min(0).optional(),
+            nonAcRooms: zod_1.z.coerce.number().int().min(0).optional(),
+            ebUnits: zod_1.z.coerce.number().min(0).optional(),
+            ebAmount: zod_1.z.coerce.number().min(0).optional(),
             notes: zod_1.z.string().optional(),
         });
         const parsed = schema.safeParse(req.body);

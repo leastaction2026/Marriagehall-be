@@ -89,7 +89,8 @@ async function main() {
         });
         roleMap.set(code, role._id.toString());
     }
-    // 3. Demo Staff Users (Password: Admin@123)
+    // 3. Demo Staff Users (Super Admin: admin@2026, Staff: Admin@123)
+    const superAdminPasswordHash = await bcryptjs_1.default.hash('admin@2026', 10);
     const passwordHash = await bcryptjs_1.default.hash('Admin@123', 10);
     const demoUsers = [
         {
@@ -129,7 +130,7 @@ async function main() {
             name: u.name,
             email: u.email,
             phone: u.phone,
-            passwordHash,
+            passwordHash: u.roleCode === 'SUPER_ADMIN' ? superAdminPasswordHash : passwordHash,
             roleId: roleMap.get(u.roleCode),
         });
         createdUsers.push({ id: created._id, name: created.name, roleCode: u.roleCode });

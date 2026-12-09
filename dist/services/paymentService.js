@@ -36,20 +36,65 @@ async function recordPaymentTransaction(input, user) {
             let grandTotal = (0, money_1.toNumber)(booking.grandTotal);
             let effectiveAmount = amountNum;
             let effectiveNotes = input.notes;
+            const ebUnitsVal = txType === 'PAYMENT' && input.ebUnits && input.ebUnits > 0
+                ? (0, money_1.round2)(input.ebUnits)
+                : 0;
+            const ebAmountVal = txType === 'PAYMENT' && input.ebAmount && input.ebAmount > 0
+                ? (0, money_1.round2)(input.ebAmount)
+                : 0;
+            const acRoomsVal = txType === 'PAYMENT' && input.acRooms && input.acRooms > 0
+                ? Math.floor(input.acRooms)
+                : 0;
+            const nonAcRoomsVal = txType === 'PAYMENT' && input.nonAcRooms && input.nonAcRooms > 0
+                ? Math.floor(input.nonAcRooms)
+                : 0;
+            if (txType === 'PAYMENT' && (acRoomsVal > 0 || nonAcRoomsVal > 0)) {
+                const roomParts = [];
+                if (acRoomsVal > 0)
+                    roomParts.push(`${acRoomsVal} AC`);
+                if (nonAcRoomsVal > 0)
+                    roomParts.push(`${nonAcRoomsVal} Non-AC`);
+                const roomNote = `Rooms Allotted: ${roomParts.join(', ')}`;
+                effectiveNotes = effectiveNotes ? `${effectiveNotes} · ${roomNote}` : roomNote;
+            }
             if (txType === 'PAYMENT' && input.includeGst18) {
                 const gstAmount = (0, money_1.round2)(amountNum * 0.18);
-                effectiveAmount = (0, money_1.round2)(amountNum + gstAmount);
+                effectiveAmount = (0, money_1.round2)(effectiveAmount + gstAmount);
                 grandTotal = (0, money_1.round2)(grandTotal + gstAmount);
                 booking.taxAmount = (0, money_1.toDecimal128)((0, money_1.round2)((0, money_1.toNumber)(booking.taxAmount) + gstAmount));
                 booking.grandTotal = (0, money_1.toDecimal128)(grandTotal);
                 const gstNote = `Incl. 18% GST (₹${gstAmount.toFixed(2)} on ₹${amountNum.toFixed(2)})`;
                 effectiveNotes = effectiveNotes ? `${effectiveNotes} · ${gstNote}` : gstNote;
             }
+            if (txType === 'PAYMENT' && ebAmountVal > 0) {
+                effectiveAmount = (0, money_1.round2)(effectiveAmount + ebAmountVal);
+                grandTotal = (0, money_1.round2)(grandTotal + ebAmountVal);
+                booking.otherCharges = (0, money_1.toDecimal128)((0, money_1.round2)((0, money_1.toNumber)(booking.otherCharges) + ebAmountVal));
+                booking.grandTotal = (0, money_1.toDecimal128)(grandTotal);
+                const ebNote = ebUnitsVal > 0
+                    ? `EB: ${ebUnitsVal} units (₹${ebAmountVal.toFixed(2)})`
+                    : `EB Charges: ₹${ebAmountVal.toFixed(2)}`;
+                effectiveNotes = effectiveNotes ? `${effectiveNotes} · ${ebNote}` : ebNote;
+            }
             let newTotalPaid = currentPaid;
             let newTotalRefunded = currentRefunded;
             if (txType === 'PAYMENT') {
                 if (booking.status === 'CANCELLED') {
                     throw new bookingService_1.AppError('Cannot collect new payments on a cancelled booking', 400);
+                }
+                const existingPayments = await models_1.PaymentModel.find({
+                    bookingId: booking._id,
+                    transactionType: 'PAYMENT',
+                })
+                    .select('isAdvance')
+                    .session(session);
+                const hasAdvance = existingPayments.some((p) => Boolean(p.isAdvance));
+                const hasFinal = existingPayments.some((p) => !p.isAdvance);
+                if (input.isAdvance && hasAdvance) {
+                    throw new bookingService_1.AppError('Advance payment has already been recorded for this booking. Please record the Final Payment.', 400);
+                }
+                if (!input.isAdvance && hasFinal) {
+                    throw new bookingService_1.AppError('Final payment has already been recorded for this booking.', 400);
                 }
                 const remaining = (0, money_1.round2)(grandTotal - currentPaid);
                 if (effectiveAmount > remaining) {
@@ -78,6 +123,10 @@ async function recordPaymentTransaction(input, user) {
                     paymentDate: input.paymentDate ? new Date(input.paymentDate) : new Date(),
                     referenceNumber: input.referenceNumber,
                     isAdvance: Boolean(input.isAdvance),
+                    acRooms: acRoomsVal,
+                    nonAcRooms: nonAcRoomsVal,
+                    ebUnits: ebUnitsVal,
+                    ebAmount: (0, money_1.toDecimal128)(ebAmountVal),
                     notes: effectiveNotes,
                     recordedById: user?.id || null,
                 },
@@ -94,6 +143,10 @@ async function recordPaymentTransaction(input, user) {
                     customerMobileSnap: customer.mobile,
                     hallNameSnap: hall.name,
                     eventDateSnap: booking.eventDate,
+                    acRooms: acRoomsVal,
+                    nonAcRooms: nonAcRoomsVal,
+                    ebUnits: ebUnitsVal,
+                    ebAmount: (0, money_1.toDecimal128)(ebAmountVal),
                     notes: effectiveNotes,
                 },
             ], { session });

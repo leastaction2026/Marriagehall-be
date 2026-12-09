@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
@@ -7,6 +7,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
+  Highlighter,
+  Eraser,
+  X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatDateDisplay, formatDateRange, formatINR } from '../lib/format';
@@ -43,14 +46,126 @@ interface BookingRow {
   hall: { id: string; name: string };
 }
 
+type CalendarScale = 'year' | 'month' | 'week' | 'day';
+type MarkSlot = 'c1' | 'c2';
+type MarkMode = 'none' | MarkSlot | 'erase';
+
+interface MarkColors {
+  c1: { hex: string; label: string };
+  c2: { hex: string; label: string };
+}
+
+const DEFAULT_MARK_COLORS: MarkColors = {
+  c1: { hex: '#7c3aed', label: 'Color 1' },
+  c2: { hex: '#ec4899', label: 'Color 2' },
+};
+
+const MARKS_STORAGE_KEY = 'btm_calendar_date_marks';
+const COLORS_STORAGE_KEY = 'btm_calendar_mark_colors';
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+function toLocalDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function getContrastText(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#0f172a';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? '#0f172a' : '#ffffff';
+}
+
+function getMonthCells(y: number, m: number) {
+  const firstWeekday = new Date(y, m, 1).getDay();
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const cells: Array<{ dateStr: string | null; dayNum: number | null }> = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push({ dateStr: null, dayNum: null });
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    cells.push({ dateStr, dayNum: d });
+  }
+  return cells;
+}
+
 export function BookingsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { hasPermission } = useAuth();
 
   const [viewMode, setViewMode] = useState<'table' | 'calendar'>('calendar');
-  const [calendarScale, setCalendarScale] = useState<'month' | 'week' | 'day'>('month');
+  const [calendarScale, setCalendarScale] = useState<CalendarScale>('month');
   const [anchorDate, setAnchorDate] = useState(new Date());
+
+  const [markMode, setMarkMode] = useState<MarkMode>('none');
+  const [markColors, setMarkColors] = useState<MarkColors>(() => {
+    try {
+      const raw = localStorage.getItem(COLORS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.c1?.hex && parsed?.c2?.hex) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_MARK_COLORS;
+  });
+  const [dateMarks, setDateMarks] = useState<Record<string, MarkSlot>>(() => {
+    try {
+      const raw = localStorage.getItem(MARKS_STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore storage errors
+    }
+    return {};
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(markColors));
+    } catch {
+      // ignore
+    }
+  }, [markColors]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MARKS_STORAGE_KEY, JSON.stringify(dateMarks));
+    } catch {
+      // ignore
+    }
+  }, [dateMarks]);
+
+  const toggleDateMark = (dateStr: string) => {
+    if (markMode === 'none') return;
+    setDateMarks((prev) => {
+      const next = { ...prev };
+      if (markMode === 'erase' || next[dateStr] === markMode) {
+        delete next[dateStr];
+      } else {
+        next[dateStr] = markMode;
+      }
+      return next;
+    });
+  };
 
   const [halls, setHalls] = useState<Array<{ id: string; name: string }>>([]);
   const [hallFilter, setHallFilter] = useState('');
@@ -96,21 +211,23 @@ export function BookingsPage() {
   const getCalendarRange = () => {
     const y = anchorDate.getFullYear();
     const m = anchorDate.getMonth();
+    if (calendarScale === 'year') {
+      return { from: `${y}-01-01`, to: `${y}-12-31` };
+    }
     if (calendarScale === 'day') {
-      const iso = anchorDate.toISOString().slice(0, 10);
+      const iso = toLocalDateStr(anchorDate);
       return { from: iso, to: iso };
     }
     if (calendarScale === 'week') {
       const d = new Date(anchorDate);
-      const day = d.getDay();
-      d.setDate(d.getDate() - day);
-      const from = d.toISOString().slice(0, 10);
+      d.setDate(d.getDate() - d.getDay());
+      const from = toLocalDateStr(d);
       const end = new Date(d);
       end.setDate(end.getDate() + 6);
-      return { from, to: end.toISOString().slice(0, 10) };
+      return { from, to: toLocalDateStr(end) };
     }
-    const from = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-    const to = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+    const from = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+    const to = toLocalDateStr(new Date(y, m + 1, 0));
     return { from, to };
   };
 
@@ -139,7 +256,8 @@ export function BookingsPage() {
 
   const shiftDate = (dir: number) => {
     const next = new Date(anchorDate);
-    if (calendarScale === 'month') next.setMonth(next.getMonth() + dir);
+    if (calendarScale === 'year') next.setFullYear(next.getFullYear() + dir);
+    else if (calendarScale === 'month') next.setMonth(next.getMonth() + dir);
     else if (calendarScale === 'week') next.setDate(next.getDate() + dir * 7);
     else next.setDate(next.getDate() + dir);
     setAnchorDate(next);
@@ -153,19 +271,18 @@ export function BookingsPage() {
     return 'bg-slate-100 text-slate-700 border-slate-300';
   };
 
-  const renderMonthDays = () => {
-    const y = anchorDate.getFullYear();
-    const m = anchorDate.getMonth();
-    const firstWeekday = new Date(y, m, 1).getDay();
-    const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const cells: Array<{ dateStr: string | null; dayNum: number | null }> = [];
-    for (let i = 0; i < firstWeekday; i++) cells.push({ dateStr: null, dayNum: null });
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dateStr = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      cells.push({ dateStr, dayNum: d });
+  const bookingsByDate = useMemo(() => {
+    const map = new Map<string, BookingRow[]>();
+    for (const b of calendarBookings) {
+      const list = map.get(b.eventDate) || [];
+      list.push(b);
+      map.set(b.eventDate, list);
     }
-    return cells;
-  };
+    return map;
+  }, [calendarBookings]);
+
+  const renderMonthDays = () =>
+    getMonthCells(anchorDate.getFullYear(), anchorDate.getMonth());
 
   const renderWeekDays = () => {
     const start = new Date(anchorDate);
@@ -173,9 +290,11 @@ export function BookingsPage() {
     return Array.from({ length: 7 }).map((_, i) => {
       const d = new Date(start);
       d.setDate(d.getDate() + i);
-      return d.toISOString().slice(0, 10);
+      return toLocalDateStr(d);
     });
   };
+
+  const todayStr = toLocalDateStr(new Date());
 
   return (
     <div className="space-y-6">
@@ -186,7 +305,7 @@ export function BookingsPage() {
             Bookings &amp; Availability Calendar
           </h1>
           <p className="text-sm text-slate-500">
-            Track reservations across halls with daily, weekly, and monthly views.
+            Track reservations across halls with daily, weekly, monthly, and yearly views.
           </p>
         </div>
 
@@ -307,16 +426,18 @@ export function BookingsPage() {
                 <ChevronRight className="h-4 w-4" />
               </Button>
               <h3 className="text-base font-bold text-navy-900 ml-2">
-                {anchorDate.toLocaleDateString('en-IN', {
-                  month: 'long',
-                  year: 'numeric',
-                  ...(calendarScale === 'day' ? { day: 'numeric' } : {}),
-                })}
+                {calendarScale === 'year'
+                  ? anchorDate.getFullYear()
+                  : anchorDate.toLocaleDateString('en-IN', {
+                      month: 'long',
+                      year: 'numeric',
+                      ...(calendarScale === 'day' ? { day: 'numeric' } : {}),
+                    })}
               </h3>
             </div>
 
             <div className="flex bg-ivory-100 border border-ivory-300 rounded-xl p-1">
-              {(['day', 'week', 'month'] as const).map((sc) => (
+              {(['day', 'week', 'month', 'year'] as const).map((sc) => (
                 <button
                   key={sc}
                   onClick={() => setCalendarScale(sc)}
@@ -326,14 +447,231 @@ export function BookingsPage() {
                       : 'text-slate-600'
                   }`}
                 >
-                  {sc === 'day' ? 'Daily' : sc === 'week' ? 'Weekly' : 'Monthly'}
+                  {sc === 'day'
+                    ? 'Daily'
+                    : sc === 'week'
+                    ? 'Weekly'
+                    : sc === 'month'
+                    ? 'Monthly'
+                    : 'Yearly'}
                 </button>
               ))}
             </div>
           </div>
 
+          {/* Two-Color Date Marking Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ivory-300 bg-ivory-50/70 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-navy-900 mr-1">
+                <Highlighter className="h-3.5 w-3.5 text-gold-600" />
+                Paint Dates:
+              </span>
+
+              {(['c1', 'c2'] as const).map((slot) => {
+                const cfg = markColors[slot];
+                const isActive = markMode === slot;
+                return (
+                  <div
+                    key={slot}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
+                      isActive
+                        ? 'bg-white shadow-sm ring-2 ring-navy-900/25 border-navy-900'
+                        : 'bg-white border-ivory-300 hover:border-slate-400'
+                    }`}
+                  >
+                    <input
+                      type="color"
+                      value={cfg.hex}
+                      onChange={(e) => {
+                        const hex = e.target.value;
+                        setMarkColors((prev) => ({
+                          ...prev,
+                          [slot]: { ...prev[slot], hex },
+                        }));
+                        setMarkMode(slot);
+                      }}
+                      title="Choose custom color"
+                      aria-label={`Choose ${cfg.label} color`}
+                      className="h-5 w-5 rounded-full border border-slate-300 cursor-pointer bg-transparent p-0 overflow-hidden shrink-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMarkMode(isActive ? 'none' : slot)}
+                      className={`px-1.5 py-0.5 rounded font-semibold transition ${
+                        isActive
+                          ? 'bg-navy-900 text-white'
+                          : 'text-slate-700 hover:text-navy-900'
+                      }`}
+                      title={`Click to ${isActive ? 'stop' : 'start'} painting dates with ${cfg.label}`}
+                    >
+                      {isActive ? `Painting (${cfg.label})` : cfg.label}
+                    </button>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setMarkMode(markMode === 'erase' ? 'none' : 'erase')}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  markMode === 'erase'
+                    ? 'bg-rose-50 border-rose-400 text-rose-800'
+                    : 'bg-white border-ivory-300 text-slate-600 hover:border-slate-400'
+                }`}
+                title="Click dates to remove color mark"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Clear Date
+              </button>
+
+              {markMode !== 'none' && (
+                <button
+                  type="button"
+                  onClick={() => setMarkMode('none')}
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:text-navy-900"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Done
+                </button>
+              )}
+            </div>
+
+            <div className="text-[11px] text-slate-500">
+              {markMode === 'c1' || markMode === 'c2' ? (
+                <span>
+                  Click any date below to paint/unpaint it with{' '}
+                  <strong className="text-navy-900">
+                    {markColors[markMode].label}
+                  </strong>
+                </span>
+              ) : markMode === 'erase' ? (
+                <span>Click any painted date to clear its color</span>
+              ) : (
+                <span>Click a color circle to choose your color, then click dates to paint</span>
+              )}
+            </div>
+          </div>
+
           {loading ? (
             <Skeleton className="h-96 w-full" />
+          ) : calendarScale === 'year' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {MONTH_NAMES.map((monthName, mIdx) => {
+                const y = anchorDate.getFullYear();
+                const cells = getMonthCells(y, mIdx);
+                const monthPrefix = `${y}-${String(mIdx + 1).padStart(2, '0')}-`;
+                const monthBookingCount = calendarBookings.filter(
+                  (b) => b.eventDate.startsWith(monthPrefix) && b.status !== 'CANCELLED'
+                ).length;
+
+                return (
+                  <div
+                    key={monthName}
+                    className="rounded-xl border border-ivory-300 bg-white p-3 flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between border-b border-ivory-200 pb-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnchorDate(new Date(y, mIdx, 1));
+                          setCalendarScale('month');
+                        }}
+                        className="text-xs font-extrabold text-navy-900 hover:text-gold-600 transition"
+                        title={`Open ${monthName} ${y}`}
+                      >
+                        {monthName}
+                      </button>
+                      {monthBookingCount > 0 && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          {monthBookingCount}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 text-center">
+                      {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((wd, i) => (
+                        <div
+                          key={i}
+                          className="text-[10px] font-bold text-slate-400 py-0.5"
+                        >
+                          {wd}
+                        </div>
+                      ))}
+
+                      {cells.map((cell, idx) => {
+                        if (!cell.dateStr || !cell.dayNum) {
+                          return <div key={idx} className="h-7" />;
+                        }
+                        const dateStr = cell.dateStr;
+                        const dayEvents = bookingsByDate.get(dateStr) || [];
+                        const activeEvents = dayEvents.filter(
+                          (b) => b.status !== 'CANCELLED'
+                        );
+                        const isToday = dateStr === todayStr;
+                        const markSlot = dateMarks[dateStr];
+                        const markHex = markSlot ? markColors[markSlot].hex : null;
+
+                        let dotColor = '';
+                        if (activeEvents.some((e) => e.status === 'CONFIRMED')) {
+                          dotColor = 'bg-emerald-500';
+                        } else if (activeEvents.some((e) => e.status === 'TENTATIVE')) {
+                          dotColor = 'bg-amber-500';
+                        } else if (activeEvents.length > 0) {
+                          dotColor = 'bg-slate-400';
+                        }
+
+                        return (
+                          <button
+                            key={dateStr}
+                            type="button"
+                            onClick={() => {
+                              if (markMode !== 'none') {
+                                toggleDateMark(dateStr);
+                              } else {
+                                setAnchorDate(new Date(y, mIdx, cell.dayNum!));
+                                setCalendarScale('day');
+                              }
+                            }}
+                            style={
+                              markHex
+                                ? {
+                                    backgroundColor: markHex,
+                                    borderColor: markHex,
+                                    color: getContrastText(markHex),
+                                  }
+                                : undefined
+                            }
+                            title={`${formatDateDisplay(dateStr)}${
+                              markSlot
+                                ? ` · ${markColors[markSlot].label || 'Marked'}`
+                                : ''
+                            }${
+                              activeEvents.length > 0
+                                ? ` · ${activeEvents.length} booking(s)`
+                                : ''
+                            }`}
+                            className={`relative h-7 rounded-md text-[11px] font-semibold flex flex-col items-center justify-center border transition ${
+                              markHex
+                                ? 'font-bold shadow-sm'
+                                : isToday
+                                ? 'border-gold-500 bg-gold-50 text-gold-700 font-bold'
+                                : 'border-transparent hover:bg-ivory-100 text-navy-900'
+                            } ${isToday && markHex ? 'ring-2 ring-gold-500' : ''}`}
+                          >
+                            <span className="leading-none">{cell.dayNum}</span>
+                            {dotColor && (
+                              <span
+                                className={`mt-0.5 h-1 w-1 rounded-full ${dotColor}`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           ) : calendarScale === 'month' ? (
             <div className="grid grid-cols-7 gap-2">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
@@ -348,33 +686,52 @@ export function BookingsPage() {
                 if (!cell.dateStr) {
                   return <div key={idx} className="min-h-[104px] rounded-xl bg-ivory-50/40" />;
                 }
-                const dayEvents = calendarBookings.filter(
-                  (b) => b.eventDate === cell.dateStr
-                );
-                const isToday =
-                  cell.dateStr === new Date().toISOString().slice(0, 10);
+                const dateStr = cell.dateStr;
+                const dayEvents = bookingsByDate.get(dateStr) || [];
+                const isToday = dateStr === todayStr;
+                const markSlot = dateMarks[dateStr];
+                const markHex = markSlot ? markColors[markSlot].hex : null;
+
                 return (
                   <div
-                    key={cell.dateStr}
-                    className={`min-h-[108px] rounded-xl border p-2 flex flex-col gap-1 ${
+                    key={dateStr}
+                    onClick={() => {
+                      if (markMode !== 'none') toggleDateMark(dateStr);
+                    }}
+                    className={`min-h-[108px] rounded-xl border p-2 flex flex-col gap-1 transition ${
+                      markMode !== 'none' ? 'cursor-pointer hover:ring-2 hover:ring-navy-900/20' : ''
+                    } ${
                       isToday
                         ? 'border-gold-500 bg-gold-50/40'
                         : 'border-ivory-300 bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span
-                        className={`text-xs font-bold ${
-                          isToday ? 'text-gold-600' : 'text-navy-900'
+                        style={
+                          markHex
+                            ? {
+                                backgroundColor: markHex,
+                                color: getContrastText(markHex),
+                              }
+                            : undefined
+                        }
+                        className={`text-xs font-bold inline-flex items-center justify-center ${
+                          markHex
+                            ? 'h-6 min-w-[24px] px-1.5 rounded-full shadow-sm'
+                            : isToday
+                            ? 'text-gold-600'
+                            : 'text-navy-900'
                         }`}
                       >
                         {cell.dayNum}
                       </span>
-                      {hasPermission('bookings:manage') && (
+                      {hasPermission('bookings:manage') && markMode === 'none' && (
                         <button
-                          onClick={() =>
-                            navigate(`/bookings/new?date=${cell.dateStr}`)
-                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/bookings/new?date=${dateStr}`);
+                          }}
                           className="text-slate-400 hover:text-gold-600 text-xs"
                           title="Book on this date"
                         >
@@ -386,7 +743,11 @@ export function BookingsPage() {
                       {dayEvents.map((ev) => (
                         <button
                           key={ev.id}
-                          onClick={() => setSelectedBookingId(ev.id)}
+                          onClick={(e) => {
+                            if (markMode !== 'none') return;
+                            e.stopPropagation();
+                            setSelectedBookingId(ev.id);
+                          }}
                           className={`w-full text-left px-1.5 py-1 rounded-md border text-[10px] font-semibold truncate ${chipColor(
                             ev.status
                           )}`}
@@ -403,24 +764,50 @@ export function BookingsPage() {
           ) : calendarScale === 'week' ? (
             <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
               {renderWeekDays().map((dateStr) => {
-                const dayEvents = calendarBookings.filter(
-                  (b) => b.eventDate === dateStr
-                );
+                const dayEvents = bookingsByDate.get(dateStr) || [];
+                const markSlot = dateMarks[dateStr];
+                const markHex = markSlot ? markColors[markSlot].hex : null;
                 return (
                   <div
                     key={dateStr}
-                    className="rounded-xl border border-ivory-300 bg-ivory-50/50 p-3 min-h-[220px] space-y-2"
+                    onClick={() => {
+                      if (markMode !== 'none') toggleDateMark(dateStr);
+                    }}
+                    style={
+                      markHex
+                        ? {
+                            backgroundColor: `${markHex}14`,
+                            borderColor: `${markHex}99`,
+                          }
+                        : undefined
+                    }
+                    className={`rounded-xl border p-3 min-h-[220px] space-y-2 ${
+                      markMode !== 'none' ? 'cursor-pointer' : ''
+                    } ${markHex ? '' : 'border-ivory-300 bg-ivory-50/50'}`}
                   >
-                    <p className="text-xs font-bold text-navy-900 border-b border-ivory-200 pb-1.5">
-                      {formatDateDisplay(dateStr)}
-                    </p>
+                    <div className="flex items-center justify-between gap-1 border-b border-ivory-200 pb-1.5">
+                      <p className="text-xs font-bold text-navy-900">
+                        {formatDateDisplay(dateStr)}
+                      </p>
+                      {markHex && markSlot && (
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: markHex }}
+                          title={markColors[markSlot].label}
+                        />
+                      )}
+                    </div>
                     {dayEvents.length === 0 ? (
                       <p className="text-[11px] text-slate-400">Open</p>
                     ) : (
                       dayEvents.map((ev) => (
                         <div
                           key={ev.id}
-                          onClick={() => setSelectedBookingId(ev.id)}
+                          onClick={(e) => {
+                            if (markMode !== 'none') return;
+                            e.stopPropagation();
+                            setSelectedBookingId(ev.id);
+                          }}
                           className={`p-2 rounded-lg border text-[11px] cursor-pointer ${chipColor(
                             ev.status
                           )}`}
@@ -437,6 +824,26 @@ export function BookingsPage() {
             </div>
           ) : (
             <div className="space-y-3">
+              {(() => {
+                const dayStr = toLocalDateStr(anchorDate);
+                const markSlot = dateMarks[dayStr];
+                const markHex = markSlot ? markColors[markSlot].hex : null;
+                return markHex && markSlot ? (
+                  <div
+                    className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-bold text-navy-900"
+                    style={{
+                      backgroundColor: `${markHex}18`,
+                      borderColor: `${markHex}99`,
+                    }}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: markHex }}
+                    />
+                    Marked: {markColors[markSlot].label || 'Custom'}
+                  </div>
+                ) : null;
+              })()}
               {calendarBookings.length === 0 ? (
                 <EmptyState
                   icon={<CalendarDays className="h-6 w-6" />}

@@ -232,6 +232,10 @@ const PaymentSchema = new mongoose_1.Schema({
     paymentDate: { type: Date, default: Date.now, index: true },
     referenceNumber: { type: String },
     isAdvance: { type: Boolean, default: false },
+    acRooms: { type: Number, default: 0 },
+    nonAcRooms: { type: Number, default: 0 },
+    ebUnits: { type: Number, default: 0 },
+    ebAmount: decimalField('0.00'),
     notes: { type: String },
     recordedById: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true, toJSON: baseJsonOptions, toObject: baseJsonOptions });
@@ -248,6 +252,10 @@ const ReceiptSchema = new mongoose_1.Schema({
     customerMobileSnap: { type: String, required: true },
     hallNameSnap: { type: String, required: true },
     eventDateSnap: { type: Date, required: true },
+    acRooms: { type: Number, default: 0 },
+    nonAcRooms: { type: Number, default: 0 },
+    ebUnits: { type: Number, default: 0 },
+    ebAmount: decimalField('0.00'),
     notes: { type: String },
 }, { toJSON: baseJsonOptions, toObject: baseJsonOptions });
 exports.ReceiptModel = mongoose_1.default.model('Receipt', ReceiptSchema);
