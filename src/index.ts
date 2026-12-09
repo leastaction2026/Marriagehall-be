@@ -56,6 +56,15 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/halls', hallRoutes);
