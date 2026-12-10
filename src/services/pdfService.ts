@@ -119,13 +119,19 @@ export function buildReceiptPdfBuffer(
       doc.moveDown(0.4);
 
       const kv = (label: string, val: string) => {
+        const y = doc.y;
         doc
           .font('Helvetica')
           .fontSize(7.5)
-          .text(label, 12, doc.y, { continued: true, width: 95 });
+          .text(label, 12, y, { width: 70 });
+        const labelBottom = doc.y;
         doc
           .font('Helvetica-Bold')
-          .text(val, { align: 'right', width: 105 });
+          .fontSize(7.5)
+          .text(val, 88, y, { align: 'right', width: 126 });
+        const valBottom = doc.y;
+        doc.x = 12;
+        doc.y = Math.max(labelBottom, valBottom) + 1.5;
       };
 
       const startStr = formatDateOnly(booking.eventDate ?? receipt.eventDateSnap);
@@ -177,15 +183,15 @@ export function buildReceiptPdfBuffer(
       doc.moveDown(0.6);
       doc.moveTo(12, doc.y).lineTo(214, doc.y).dash(2, { space: 2 }).stroke();
       doc.undash().moveDown(0.4);
-      doc.font('Helvetica-Bold').fontSize(7).text('NOTE:');
+      doc.font('Helvetica-Bold').fontSize(7).text('NOTE:', 12, doc.y, { width: 202 });
       BILL_NOTES.forEach((n) => {
-        doc.font('Helvetica').fontSize(6.5).text(`• ${n}`, { width: 202 });
+        doc.font('Helvetica').fontSize(6.5).text(`• ${n}`, 12, doc.y, { width: 202 });
       });
       doc.moveDown(0.4);
       doc
         .font('Helvetica')
         .fontSize(7)
-        .text(settings.receiptFooter, { align: 'center' });
+        .text(settings.receiptFooter, 12, doc.y, { align: 'center', width: 202 });
       doc.end();
       return;
     }
