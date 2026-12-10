@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import {
   BusinessSettingsModel,
+  InventoryAllocationModel,
   InventoryCategory,
   InventoryItemModel,
   InventoryMovementModel,
@@ -487,6 +488,46 @@ router.post(
         res.status(400).json({ error: msg.replace('INSUFFICIENT:', '') });
         return;
       }
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/:id',
+  requirePermission(PERMISSIONS.INVENTORY_MANAGE),
+  async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const item = await InventoryItemModel.findById(id);
+      if (!item) {
+        res.status(404).json({ error: 'Inventory item not found' });
+        return;
+      }
+
+      const hasAllocations = await InventoryAllocationModel.exists({ itemId: item._id });
+      if (hasAllocations) {
+        res.status(400).json({
+          error: 'Cannot delete asset item because it is linked to existing bookings.',
+        });
+        return;
+      }
+
+      await InventoryMovementModel.deleteMany({ itemId: item._id });
+      await InventoryItemModel.findByIdAndDelete(id);
+
+      await recordAudit({
+        userId: req.user?.id,
+        userName: req.user?.name,
+        userRole: req.user?.roleCode,
+        action: 'INVENTORY_DELETED',
+        entityType: 'InventoryItem',
+        entityId: id,
+        summary: `Deleted inventory item ${item.name} (${item.itemCode})`,
+      });
+
+      res.json({ message: 'Inventory item deleted' });
+    } catch (err) {
       next(err);
     }
   }
