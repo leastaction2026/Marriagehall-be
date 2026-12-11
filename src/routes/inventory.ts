@@ -233,8 +233,11 @@ router.get(
   }
 );
 
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const itemSchema = z.object({
-  name: z.string().min(2),
+  name: z.string().trim().min(2),
   category: z.enum([
     'CHAIRS',
     'TABLES',
@@ -276,6 +279,16 @@ router.post(
       ) {
         res.status(400).json({
           error: 'Damaged + maintenance + missing quantities cannot exceed total quantity',
+        });
+        return;
+      }
+
+      const existing = await InventoryItemModel.findOne({
+        name: { $regex: new RegExp(`^${escapeRegex(d.name)}$`, 'i') },
+      });
+      if (existing) {
+        res.status(409).json({
+          error: `Inventory item "${existing.name}" already exists (${existing.itemCode})`,
         });
         return;
       }
@@ -339,7 +352,19 @@ router.put(
         return;
       }
 
-      if (parsed.data.name !== undefined) item.name = parsed.data.name;
+      if (parsed.data.name !== undefined) {
+        const existing = await InventoryItemModel.findOne({
+          _id: { $ne: item._id },
+          name: { $regex: new RegExp(`^${escapeRegex(parsed.data.name)}$`, 'i') },
+        });
+        if (existing) {
+          res.status(409).json({
+            error: `Inventory item "${existing.name}" already exists (${existing.itemCode})`,
+          });
+          return;
+        }
+        item.name = parsed.data.name;
+      }
       if (parsed.data.category !== undefined) item.category = parsed.data.category;
       if (parsed.data.minimumStockAlert !== undefined)
         item.minimumStockAlert = parsed.data.minimumStockAlert;
